@@ -2,8 +2,11 @@ import http, { IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { Server as McpServer } from '@modelcontextprotocol/sdk/server/index.js';
+import { collectHealthSnapshot, listRecentMetrics } from '../observability/telemetry.js';
 
 const MCP_PATH = '/mcp';
+const HEALTH_PATH = '/healthz';
+const METRICS_PATH = '/metrics';
 
 export async function runHttpTransport(server: McpServer, port: number): Promise<void> {
   const transport = new StreamableHTTPServerTransport({
@@ -13,7 +16,26 @@ export async function runHttpTransport(server: McpServer, port: number): Promise
   await server.connect(transport);
 
   const listener = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    if (!req.url || !req.url.startsWith(MCP_PATH)) {
+    if (!req.url) {
+      res.statusCode = 404;
+      res.end('Not Found');
+      return;
+    }
+
+    if (req.url === HEALTH_PATH && req.method === 'GET') {
+      const snapshot = collectHealthSnapshot();
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(snapshot));
+      return;
+    }
+
+    if (req.url === METRICS_PATH && req.method === 'GET') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(listRecentMetrics()));
+      return;
+    }
+
+    if (!req.url.startsWith(MCP_PATH)) {
       res.statusCode = 404;
       res.end('Not Found');
       return;
